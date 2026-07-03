@@ -1,0 +1,7 @@
+{
+  "obvious_sybil": {
+    "score": -0.0751,
+    "reason": "announce_rate=10.0 (threshold >4.0); subnet_peer_count=50 (possible Sybil, threshold >15); bandwidth_z_score=5.5 (BW inflation, threshold >2.5); uptime_variance=0.9 (flapping, threshold >0.5); circuit_failure_rate=0.45 (routing blackhole / Eclipse, threshold >0.4)",
+    "flagged_at": 1779466951.6633499
+  }
+}

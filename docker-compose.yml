@@ -1,0 +1,146 @@
+# LOCAL DEVELOPMENT — no WireGuard, all containers on a Docker bridge network
+# with fixed IPs matching the 10.10.0.x scheme.
+#
+# Start everything:  docker-compose up --build
+# Dashboard:         http://localhost:7000
+# Registry API:      http://localhost:5000/health
+# Guard stats:       http://localhost:8081/stats
+
+version: "3.8"
+
+networks:
+  onion-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.0.0/24
+
+services:
+
+  registry:
+    build: { context: ., dockerfile: Dockerfile.registry }
+    container_name: registry
+    networks:
+      onion-net:
+        ipv4_address: 10.10.0.5
+    ports:
+      - "5000:5000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      # Tell the registry what addresses to advertise for each relay.
+      # In Docker, each relay has its own fixed IP on the onion-net.
+      - GUARD_ADDR=10.10.0.2
+      - GUARD_PORT=9001
+      - MIDDLE_ADDR=10.10.0.3
+      - MIDDLE_PORT=9001
+      - EXIT_ADDR=10.10.0.4
+      - EXIT_PORT=9001
+    command: python registry/registry.py
+    restart: unless-stopped
+
+  guard:
+    build: { context: ., dockerfile: Dockerfile.relay }
+    container_name: guard
+    networks:
+      onion-net:
+        ipv4_address: 10.10.0.2
+    ports:
+      - "9001:9001"     # mobile connects here (from outside Docker)
+      - "8081:8080"     # stats (host:8081 → container:8080)
+    environment:
+      - MY_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - NEXT_HOP=10.10.0.3:9001
+      - NODE_TYPE=guard
+      - LISTEN_PORT=9001
+      - STATS_PORT=8080
+      - PYTHONUNBUFFERED=1
+    command: python relay/relay.py
+    depends_on: [registry]
+    restart: unless-stopped
+
+  middle:
+    build: { context: ., dockerfile: Dockerfile.relay }
+    container_name: middle
+    networks:
+      onion-net:
+        ipv4_address: 10.10.0.3
+    ports:
+      - "8082:8080"
+    environment:
+      - MY_KEY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      - NEXT_HOP=10.10.0.4:9001
+      - NODE_TYPE=middle
+      - LISTEN_PORT=9001
+      - STATS_PORT=8080
+      - PYTHONUNBUFFERED=1
+    command: python relay/relay.py
+    depends_on: [registry]
+    restart: unless-stopped
+
+  exit:
+    build: { context: ., dockerfile: Dockerfile.relay }
+    container_name: exit
+    networks:
+      onion-net:
+        ipv4_address: 10.10.0.4
+    ports:
+      - "8083:8080"
+    environment:
+      - MY_KEY=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+      - NEXT_HOP=
+      - NODE_TYPE=exit
+      - LISTEN_PORT=9001
+      - STATS_PORT=8080
+      - PYTHONUNBUFFERED=1
+    command: python relay/relay.py
+    depends_on: [registry]
+    restart: unless-stopped
+
+  ml:
+    build: { context: ., dockerfile: Dockerfile.ml }
+    container_name: ml
+    networks:
+      onion-net:
+        ipv4_address: 10.10.0.6
+    environment:
+      - PYTHONUNBUFFERED=1
+      - GUARD_STATS_URL=http://10.10.0.2:8080/stats
+      - MIDDLE_STATS_URL=http://10.10.0.3:8080/stats
+      - EXIT_STATS_URL=http://10.10.0.4:8080/stats
+      - REGISTRY_URL=http://10.10.0.5:5000
+    command: python ml/anomaly.py
+    depends_on: [guard, middle, exit, registry]
+    restart: unless-stopped
+
+  dashboard:
+    build: { context: ., dockerfile: Dockerfile.dashboard }
+    container_name: dashboard
+    networks:
+      onion-net:
+        ipv4_address: 10.10.0.7
+    ports:
+      - "7000:7000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - GUARD_STATS_URL=http://10.10.0.2:8080/stats
+      - MIDDLE_STATS_URL=http://10.10.0.3:8080/stats
+      - EXIT_STATS_URL=http://10.10.0.4:8080/stats
+      - REGISTRY_URL=http://10.10.0.5:5000
+    command: python dashboard/app.py
+    depends_on: [guard, middle, exit, registry]
+    restart: unless-stopped
+
+  proxy:
+    build: { context: ., dockerfile: Dockerfile.proxy }
+    container_name: proxy
+    networks:
+      onion-net:
+        ipv4_address: 10.10.0.8
+    ports:
+      - "8090:8090"    # mobile app connects here
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REGISTRY_URL=http://10.10.0.5:5000
+    command: python mobile/client_proxy.py
+    depends_on: [guard, middle, exit, registry]
+    restart: unless-stopped

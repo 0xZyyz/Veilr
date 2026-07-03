@@ -1,0 +1,7 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+COPY dashboard/requirements.txt dashboard/
+RUN pip install --no-cache-dir -r dashboard/requirements.txt
+
+COPY dashboard/ dashboard/

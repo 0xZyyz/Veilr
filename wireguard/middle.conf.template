@@ -1,0 +1,22 @@
+[Interface]
+PrivateKey = MIDDLE_PRIVATE_KEY
+Address    = 10.10.0.3/24
+ListenPort = 51820
+
+[Peer]
+PublicKey           = GUARD_PUBLIC_KEY
+AllowedIPs          = 10.10.0.2/32
+Endpoint            = GUARD_PUBLIC_IP:51820
+PersistentKeepalive = 25
+
+[Peer]
+PublicKey           = EXIT_PUBLIC_KEY
+AllowedIPs          = 10.10.0.4/32
+Endpoint            = EXIT_PUBLIC_IP:51820
+PersistentKeepalive = 25
+
+[Peer]
+PublicKey           = REGISTRY_PUBLIC_KEY
+AllowedIPs          = 10.10.0.5/32
+Endpoint            = REGISTRY_PUBLIC_IP:51820
+PersistentKeepalive = 25

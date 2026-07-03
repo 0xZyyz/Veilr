@@ -1,0 +1,28 @@
+[Interface]
+# Guard's own private key (from wireguard/keys/guard.private)
+PrivateKey = GUARD_PRIVATE_KEY
+# Guard's IP inside the WireGuard mesh
+Address    = 10.10.0.2/24
+# WireGuard listens on this UDP port for tunnel handshakes from other relays
+ListenPort = 51820
+
+# ── Peer: Middle ───────────────────────────────────────────────────────────────
+[Peer]
+PublicKey           = MIDDLE_PUBLIC_KEY        # from wireguard/keys/middle.public
+AllowedIPs          = 10.10.0.3/32             # route 10.10.0.3 through this tunnel
+Endpoint            = MIDDLE_PUBLIC_IP:51820   # middle's real internet IP
+PersistentKeepalive = 25                       # keep NAT hole open every 25s
+
+# ── Peer: Exit ─────────────────────────────────────────────────────────────────
+[Peer]
+PublicKey           = EXIT_PUBLIC_KEY
+AllowedIPs          = 10.10.0.4/32
+Endpoint            = EXIT_PUBLIC_IP:51820
+PersistentKeepalive = 25
+
+# ── Peer: Registry ─────────────────────────────────────────────────────────────
+[Peer]
+PublicKey           = REGISTRY_PUBLIC_KEY
+AllowedIPs          = 10.10.0.5/32
+Endpoint            = REGISTRY_PUBLIC_IP:51820
+PersistentKeepalive = 25

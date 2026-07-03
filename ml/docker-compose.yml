@@ -1,0 +1,111 @@
+# docker-compose.yml
+# Privacy Routing Network — full stack
+# Student 2 owns: gateway (nginx) + ml_detector
+#
+# Usage:
+#   docker compose up gateway ml_detector     # run only Student 2's services
+#   docker compose up                         # full stack integration
+#
+# Windows note: gateway binds to 8080:80 to avoid IIS conflict on port 80.
+
+services:
+
+  # ── Nginx gateway (public-facing shield) ──────────────────────────────────
+  gateway:
+    image: nginx:latest
+    container_name: ml_gateway
+    ports:
+      - "8080:80"          # 8080 avoids Windows IIS conflict on port 80
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      ml_detector:
+        condition: service_healthy
+    networks:
+      - privacy_net
+    restart: unless-stopped
+
+  # ── ML Anomaly Detector ───────────────────────────────────────────────────
+  ml_detector:
+    build: .
+    container_name: ml_detector
+    # No 'ports' block — ml_detector is NOT reachable from outside Docker.
+    # Only the gateway and other privacy_net containers can reach it.
+    expose:
+      - "8001"
+    environment:
+      # Set a real secret in .env or CI/CD secrets — never hardcode here.
+      - API_SECRET_KEY=${API_SECRET_KEY:-dev-secret-local-only}
+      - IS_PRODUCTION=${IS_PRODUCTION:-0}
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # Mount data/ and models/ so they survive container restarts.
+      # blacklist.json, live_normal_data.csv, and trained .pkl files persist.
+      - ./data:/app/data
+      - ./models:/app/models
+    healthcheck:
+      # python-slim has no curl — use urllib instead
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout:  5s
+      retries:  5
+      start_period: 30s    # give the app time to auto-train if models are missing
+    networks:
+      privacy_net:
+        aliases:
+          - mldetector     # NO underscore — Nginx rejects underscored upstreams
+    restart: unless-stopped
+
+  # ── Student 1: Discovery DHT stub ─────────────────────────────────────────
+  dht_server:
+    image: python:3.12-slim
+    container_name: dht_server
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "pip install fastapi uvicorn -q &&
+      python -c \"
+      from fastapi import FastAPI
+      import uvicorn
+      app = FastAPI()
+      @app.get('/relays')
+      def get_relays(): return {'relays': []}
+      @app.post('/announce')
+      def announce(data: dict): return {'status': 'ok'}
+      uvicorn.run(app, host='0.0.0.0', port=8000)
+      \""
+    networks:
+      - privacy_net
+
+  # ── Student 4: QUIC relay stubs ───────────────────────────────────────────
+  relay_guard:
+    image: python:3.12-slim
+    container_name: relay_guard
+    ports:
+      - "9001:9001"
+    command: sh -c "echo 'Guard stub running' && sleep infinity"
+    networks:
+      - privacy_net
+
+  relay_middle:
+    image: python:3.12-slim
+    container_name: relay_middle
+    ports:
+      - "9002:9002"
+    command: sh -c "echo 'Middle stub running' && sleep infinity"
+    networks:
+      - privacy_net
+
+  relay_exit:
+    image: python:3.12-slim
+    container_name: relay_exit
+    ports:
+      - "9003:9003"
+    command: sh -c "echo 'Exit stub running' && sleep infinity"
+    networks:
+      - privacy_net
+
+networks:
+  privacy_net:
+    driver: bridge

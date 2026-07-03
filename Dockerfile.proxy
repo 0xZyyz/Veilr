@@ -1,0 +1,8 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+COPY mobile/requirements.txt mobile/
+RUN pip install --no-cache-dir -r mobile/requirements.txt
+
+COPY crypto/  crypto/
+COPY mobile/client_proxy.py mobile/

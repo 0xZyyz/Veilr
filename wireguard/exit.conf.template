@@ -1,0 +1,27 @@
+[Interface]
+PrivateKey = EXIT_PRIVATE_KEY
+Address    = 10.10.0.4/24
+ListenPort = 51820
+
+# NAT rules: forward traffic from the WireGuard mesh to the real internet.
+# This allows the exit to deliver HTTP requests to external destinations.
+PostUp   = iptables -A FORWARD -i wg0 -j ACCEPT; iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+PostDown = iptables -D FORWARD -i wg0 -j ACCEPT; iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE
+
+[Peer]
+PublicKey           = GUARD_PUBLIC_KEY
+AllowedIPs          = 10.10.0.2/32
+Endpoint            = GUARD_PUBLIC_IP:51820
+PersistentKeepalive = 25
+
+[Peer]
+PublicKey           = MIDDLE_PUBLIC_KEY
+AllowedIPs          = 10.10.0.3/32
+Endpoint            = MIDDLE_PUBLIC_IP:51820
+PersistentKeepalive = 25
+
+[Peer]
+PublicKey           = REGISTRY_PUBLIC_KEY
+AllowedIPs          = 10.10.0.5/32
+Endpoint            = REGISTRY_PUBLIC_IP:51820
+PersistentKeepalive = 25

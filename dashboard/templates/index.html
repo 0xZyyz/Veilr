@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Anonymous Network — Admin Dashboard</title>
+  <style>
+    :root {
+      --bg:      #0d1117;
+      --surface: #161b22;
+      --border:  #30363d;
+      --accent:  #58a6ff;
+      --green:   #3fb950;
+      --red:     #f85149;
+      --yellow:  #d29922;
+      --muted:   #8b949e;
+      --text:    #e6edf3;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 13px;
+      min-height: 100vh;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    header h1 { font-size: 16px; font-weight: 600; letter-spacing: .5px; }
+    #conn-status {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    #conn-status.live { color: var(--green); }
+    #conn-status.dead { color: var(--red); }
+
+    main { padding: 24px; display: grid; gap: 24px; }
+
+    /* ── Grid layouts ───────────────────────────────────────────────────── */
+    .row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+    /* ── Cards ──────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    .card-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    /* ── Relay stat cards ───────────────────────────────────────────────── */
+    .relay-card { border-top: 3px solid var(--accent); }
+    .relay-card.guard  { border-color: #58a6ff; }
+    .relay-card.middle { border-color: #3fb950; }
+    .relay-card.exit   { border-color: #d29922; }
+    .relay-card.blacklisted { border-color: var(--red); opacity: .7; }
+
+    .relay-name {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .badge.ok          { background: #1f4428; color: var(--green); }
+    .badge.blacklisted { background: #3d1f1f; color: var(--red); }
+    .badge.offline     { background: #2d2d2d; color: var(--muted); }
+
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat-item {}
+    .stat-label { font-size: 10px; color: var(--muted); margin-bottom: 2px; }
+    .stat-value { font-size: 18px; font-weight: 700; }
+    .stat-unit  { font-size: 10px; color: var(--muted); margin-left: 2px; }
+
+    /* bar chart */
+    .bar-wrap { margin-top: 14px; }
+    .bar-label { font-size: 10px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .bar-bg { background: var(--border); border-radius: 3px; height: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 3px; transition: width .5s ease; }
+    .bar-bps  .bar-fill { background: var(--accent); }
+    .bar-pps  .bar-fill { background: var(--green); }
+    .bar-err  .bar-fill { background: var(--red); }
+
+    /* ── Alerts feed ────────────────────────────────────────────────────── */
+    #alerts-list { list-style: none; max-height: 300px; overflow-y: auto; }
+    #alerts-list li {
+      padding: 8px 10px;
+      border-left: 3px solid var(--red);
+      margin-bottom: 8px;
+      background: #1a1a1a;
+      border-radius: 0 4px 4px 0;
+      font-size: 12px;
+    }
+    #alerts-list li .alert-time { color: var(--muted); font-size: 10px; }
+    #alerts-list li .alert-relay { color: var(--red); font-weight: 700; }
+    #alerts-list .no-alerts { color: var(--muted); font-style: italic; }
+
+    /* ── Blacklist panel ────────────────────────────────────────────────── */
+    #relay-table { width: 100%; border-collapse: collapse; }
+    #relay-table th, #relay-table td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    #relay-table th { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .btn {
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      transition: opacity .2s;
+    }
+    .btn:hover { opacity: .8; }
+    .btn-red   { background: var(--red);   color: #fff; }
+    .btn-green { background: var(--green); color: #fff; }
+
+    /* ── Health summary ─────────────────────────────────────────────────── */
+    #health-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .health-item { text-align: center; }
+    .health-val  { font-size: 28px; font-weight: 700; }
+    .health-lbl  { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2">
+    <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/>
+    <line x1="4.93" y1="4.93" x2="9.17" y2="9.17"/>
+    <line x1="14.83" y1="14.83" x2="19.07" y2="19.07"/>
+    <line x1="14.83" y1="9.17" x2="19.07" y2="4.93"/>
+    <line x1="4.93" y1="19.07" x2="9.17" y2="14.83"/>
+  </svg>
+  <h1>Anonymous Network — Admin Dashboard</h1>
+  <span id="conn-status">connecting...</span>
+</header>
+
+<main>
+
+  <!-- Health summary row -->
+  <div class="card">
+    <div class="card-title">Network Health</div>
+    <div id="health-grid">
+      <div class="health-item">
+        <div class="health-val" id="h-relays">—</div>
+        <div class="health-lbl">Active Relays</div>
+      </div>
+      <div class="health-item">
+        <div class="health-val" id="h-blacklisted" style="color:var(--red)">—</div>
+        <div class="health-lbl">Blacklisted</div>
+      </div>
+      <div class="health-item">
+        <div class="health-val" id="h-alerts" style="color:var(--yellow)">—</div>
+        <div class="health-lbl">Total Alerts</div>
+      </div>
+      <div class="health-item">
+        <div class="health-val" id="h-uptime" style="color:var(--green)">—</div>
+        <div class="health-lbl">Guard Uptime (h)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Relay stat cards -->
+  <div class="row-3">
+    <div class="card relay-card guard" id="card-guard">
+      <div class="card-title">Guard Node</div>
+      <div class="relay-name">guard-01 <span class="badge ok" id="badge-guard">OK</span></div>
+      <div class="stat-grid">
+        <div class="stat-item">
+          <div class="stat-label">Bytes In / s</div>
+          <div class="stat-value" id="g-bps">—<span class="stat-unit">B</span></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Packets / s</div>
+          <div class="stat-value" id="g-pps">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Errors</div>
+          <div class="stat-value" id="g-err" style="color:var(--red)">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Active Conns</div>
+          <div class="stat-value" id="g-conns">—</div>
+        </div>
+      </div>
+      <div class="bar-wrap bar-bps">
+        <div class="bar-label"><span>Throughput</span><span id="g-bps-pct">0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="g-bps-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="card relay-card middle" id="card-middle">
+      <div class="card-title">Middle Node</div>
+      <div class="relay-name">middle-01 <span class="badge ok" id="badge-middle">OK</span></div>
+      <div class="stat-grid">
+        <div class="stat-item">
+          <div class="stat-label">Bytes In / s</div>
+          <div class="stat-value" id="m-bps">—<span class="stat-unit">B</span></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Packets / s</div>
+          <div class="stat-value" id="m-pps">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Errors</div>
+          <div class="stat-value" id="m-err" style="color:var(--red)">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Active Conns</div>
+          <div class="stat-value" id="m-conns">—</div>
+        </div>
+      </div>
+      <div class="bar-wrap bar-pps">
+        <div class="bar-label"><span>Throughput</span><span id="m-bps-pct">0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="m-bps-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="card relay-card exit" id="card-exit">
+      <div class="card-title">Exit Node</div>
+      <div class="relay-name">exit-01 <span class="badge ok" id="badge-exit">OK</span></div>
+      <div class="stat-grid">
+        <div class="stat-item">
+          <div class="stat-label">Bytes In / s</div>
+          <div class="stat-value" id="e-bps">—<span class="stat-unit">B</span></div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Packets / s</div>
+          <div class="stat-value" id="e-pps">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Errors</div>
+          <div class="stat-value" id="e-err" style="color:var(--red)">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Active Conns</div>
+          <div class="stat-value" id="e-conns">—</div>
+        </div>
+      </div>
+      <div class="bar-wrap bar-err">
+        <div class="bar-label"><span>Throughput</span><span id="e-bps-pct">0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="e-bps-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alerts + Relay management -->
+  <div class="row-2">
+    <div class="card">
+      <div class="card-title">ML Anomaly Alerts (latest 5)</div>
+      <ul id="alerts-list">
+        <li class="no-alerts">No alerts yet.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Relay Management</div>
+      <table id="relay-table">
+        <thead>
+          <tr>
+            <th>ID</th><th>Type</th><th>Address</th><th>Status</th><th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="relay-tbody">
+          <tr><td colspan="5" style="color:var(--muted)">loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  // ── Helpers ──────────────────────────────────────────────────────────────────
+  const $ = id => document.getElementById(id);
+
+  function fmt(n) {
+    if (n === undefined || n === null || isNaN(n)) return '—';
+    if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
+    if (n >= 1_000)     return (n / 1_000).toFixed(1) + 'K';
+    return Math.round(n).toString();
+  }
+
+  // Rolling per-relay state for computing rates
+  const prev = {};
+
+  function computeRate(node, curr, field) {
+    if (!prev[node] || !curr) return 0;
+    const dt = (curr.uptime_secs || 0) - (prev[node].uptime_secs || 0);
+    if (dt <= 0) return 0;
+    return Math.max(0, (curr[field] - prev[node][field]) / dt);
+  }
+
+  // ── Update relay cards ────────────────────────────────────────────────────────
+  const MAX_BPS = 5_000_000; // 5 MB/s reference for bar scaling
+
+  function updateRelay(prefix, nodeKey, stats, blacklisted) {
+    const curr = stats[nodeKey];
+    const card = $('card-' + nodeKey);
+    const badge = $('badge-' + nodeKey);
+
+    if (!curr || curr.error) {
+      badge.className = 'badge offline';
+      badge.textContent = 'OFFLINE';
+      return;
+    }
+
+    if (blacklisted) {
+      card.classList.add('blacklisted');
+      badge.className = 'badge blacklisted';
+      badge.textContent = 'BLACKLISTED';
+    } else {
+      card.classList.remove('blacklisted');
+      badge.className = 'badge ok';
+      badge.textContent = 'OK';
+    }
+
+    const bps = computeRate(nodeKey, curr, 'bytes_in');
+    const pps = computeRate(nodeKey, curr, 'packets_in');
+
+    $(prefix + '-bps').innerHTML = fmt(bps) + '<span class="stat-unit">B/s</span>';
+    $(prefix + '-pps').textContent = fmt(pps);
+    $(prefix + '-err').textContent = curr.errors ?? '—';
+    $(prefix + '-conns').textContent = curr.active_connections ?? '—';
+
+    const pct = Math.min(100, (bps / MAX_BPS) * 100).toFixed(0);
+    $(prefix + '-bps-pct').textContent = pct + '%';
+    $(prefix + '-bps-bar').style.width = pct + '%';
+
+    prev[nodeKey] = curr;
+  }
+
+  // ── Update alerts ─────────────────────────────────────────────────────────────
+  function updateAlerts(alerts) {
+    const list = $('alerts-list');
+    if (!alerts || alerts.length === 0) {
+      list.innerHTML = '<li class="no-alerts">No anomalies detected.</li>';
+      return;
+    }
+    list.innerHTML = alerts.slice(-5).reverse().map(a => {
+      const ts = new Date(a.timestamp * 1000).toLocaleTimeString();
+      return `<li>
+        <div><span class="alert-relay">${a.relay_id}</span> — ${a.reason}
+          ${a.score !== null ? `(score: ${Number(a.score).toFixed(3)})` : ''}
+        </div>
+        <div class="alert-time">${ts}</div>
+      </li>`;
+    }).join('');
+  }
+
+  // ── Update relay management table ─────────────────────────────────────────────
+  function updateRelayTable(relayData) {
+    if (!relayData) return;
+    const tbody = $('relay-tbody');
+    const rows = [];
+    for (const [type, list] of Object.entries(relayData)) {
+      for (const r of list) {
+        const statusClass = r.blacklisted ? 'badge blacklisted' : 'badge ok';
+        const statusText  = r.blacklisted ? 'BLACKLISTED' : 'OK';
+        const action = r.blacklisted
+          ? `<button class="btn btn-green" onclick="unblacklist('${r.id}')">Unblacklist</button>`
+          : `<button class="btn btn-red"   onclick="blacklist('${r.id}')">Blacklist</button>`;
+        rows.push(`<tr>
+          <td>${r.id}</td>
+          <td>${type}</td>
+          <td>${r.addr}:${r.port}</td>
+          <td><span class="${statusClass}">${statusText}</span></td>
+          <td>${action}</td>
+        </tr>`);
+      }
+    }
+    tbody.innerHTML = rows.join('');
+  }
+
+  // ── Health summary ────────────────────────────────────────────────────────────
+  function updateHealth(health, alerts, stats) {
+    if (!health) return;
+    const total = Object.values(health.relay_counts || {}).reduce((a, b) => a + b, 0);
+    $('h-relays').textContent      = total;
+    $('h-blacklisted').textContent = (health.blacklisted || []).length;
+    $('h-alerts').textContent      = (alerts || []).length;
+    const uptime = stats?.guard?.uptime_secs;
+    $('h-uptime').textContent = uptime ? (uptime / 3600).toFixed(1) : '—';
+  }
+
+  // ── SSE connection ────────────────────────────────────────────────────────────
+  function connect() {
+    const status = $('conn-status');
+    status.textContent = 'connecting...';
+    status.className   = '';
+
+    const es = new EventSource('/events');
+
+    es.onopen = () => {
+      status.textContent = '● LIVE';
+      status.className   = 'live';
+    };
+
+    es.onmessage = (ev) => {
+      try {
+        const { stats, health, alerts } = JSON.parse(ev.data);
+        const blacklisted = new Set(health?.blacklisted || []);
+
+        updateRelay('g', 'guard',  stats, blacklisted.has('guard-01'));
+        updateRelay('m', 'middle', stats, blacklisted.has('middle-01'));
+        updateRelay('e', 'exit',   stats, blacklisted.has('exit-01'));
+        updateAlerts(alerts);
+        updateHealth(health, alerts, stats);
+
+        // relay table — fetch separately to include full relay list
+        fetch('/api/relays')
+          .then(r => r.json())
+          .then(updateRelayTable)
+          .catch(() => {});
+
+      } catch (_) {}
+    };
+
+    es.onerror = () => {
+      status.textContent = '● DISCONNECTED';
+      status.className   = 'dead';
+      es.close();
+      setTimeout(connect, 5000);  // auto-reconnect
+    };
+  }
+
+  // ── Blacklist actions ─────────────────────────────────────────────────────────
+  async function blacklist(relayId) {
+    if (!confirm(`Blacklist ${relayId}?`)) return;
+    await fetch('/api/blacklist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relay_id: relayId, reason: 'manual_admin' }),
+    });
+    fetch('/api/relays').then(r => r.json()).then(updateRelayTable);
+  }
+
+  async function unblacklist(relayId) {
+    await fetch('/api/unblacklist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relay_id: relayId }),
+    });
+    fetch('/api/relays').then(r => r.json()).then(updateRelayTable);
+  }
+
+  connect();
+</script>
+</body>
+</html>

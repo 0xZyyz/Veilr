@@ -1,0 +1,18 @@
+{
+  "name": "onion-browser",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "android": "react-native run-android",
+    "ios":     "react-native run-ios",
+    "start":   "react-native start"
+  },
+  "dependencies": {
+    "react":         "18.2.0",
+    "react-native":  "0.74.2"
+  },
+  "devDependencies": {
+    "babel-plugin-module-resolver": "^5.0.2",
+    "react-native-dotenv":         "^3.4.11"
+  }
+}

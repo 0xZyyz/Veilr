@@ -1,0 +1,146 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# PRODUCTION — 4 VMs, Docker Compose, host-level WireGuard.
+#
+# Topology (WireGuard mesh 10.10.0.0/24):
+#   Control VM  10.10.0.5  → registry + ml + dashboard + proxy
+#   Guard  VM   10.10.0.2  → guard relay
+#   Middle VM   10.10.0.3  → middle relay
+#   Exit   VM   10.10.0.4  → exit relay
+#
+# WireGuard runs on each HOST (not in the containers): containers use
+# network_mode: host, so they bind directly to the host's wg0 interface.
+# Internal services bind to their WireGuard IP (BIND_ADDR) and are therefore
+# NOT reachable on the machine's public IP. Only these are public:
+#   Control VM : 7000 (dashboard, login-gated), 8090 (proxy), UDP 51820 (WG)
+#   Relay VMs  : UDP 51820 (WG) only
+#
+# Secrets come from a local .env file (copy .env.prod.template → .env).
+#
+# Run on each VM (build + start only that machine's services):
+#   Control VM : docker compose -f docker-compose.prod.yml up -d --build registry ml dashboard proxy
+#   Guard  VM  : docker compose -f docker-compose.prod.yml up -d --build guard
+#   Middle VM  : docker compose -f docker-compose.prod.yml up -d --build middle
+#   Exit   VM  : docker compose -f docker-compose.prod.yml up -d --build exit
+# ═══════════════════════════════════════════════════════════════════════════════
+
+version: "3.8"
+
+services:
+
+  # ── Control VM ────────────────────────────────────────────────────────────────
+
+  registry:
+    build: { context: ., dockerfile: Dockerfile.registry }
+    container_name: registry
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - IS_PRODUCTION=1
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      # Bind the registry to the WireGuard IP only — never the public interface.
+      - BIND_ADDR=10.10.0.5
+      # Addresses the registry advertises. The proxy reaches relays over WG.
+      - GUARD_ADDR=10.10.0.2
+      - GUARD_PORT=9001
+      - MIDDLE_ADDR=10.10.0.3
+      - MIDDLE_PORT=9001
+      - EXIT_ADDR=10.10.0.4
+      - EXIT_PORT=9001
+    command: python registry/registry.py
+    restart: unless-stopped
+
+  ml:
+    build: { context: ., dockerfile: Dockerfile.ml }
+    container_name: ml
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - IS_PRODUCTION=1
+      # ML has its own X-API-Key auth; reuse the shared internal key.
+      - API_SECRET_KEY=${INTERNAL_API_KEY}
+    working_dir: /app/ml
+    # ML is protected by its API key. Restrict :8001 to admin IPs with the host
+    # firewall if you don't need it publicly reachable.
+    command: uvicorn app:app --host 0.0.0.0 --port 8001 --log-level warning
+    restart: unless-stopped
+
+  dashboard:
+    build: { context: ., dockerfile: Dockerfile.dashboard }
+    container_name: dashboard
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - IS_PRODUCTION=1
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - ADMIN_USER=${ADMIN_USER}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - DASHBOARD_SECRET_KEY=${DASHBOARD_SECRET_KEY}
+      # Reach the registry and relay stats over the WireGuard mesh.
+      - REGISTRY_URL=http://10.10.0.5:5000
+      - GUARD_STATS_URL=http://10.10.0.2:8080/stats
+      - MIDDLE_STATS_URL=http://10.10.0.3:8080/stats
+      - EXIT_STATS_URL=http://10.10.0.4:8080/stats
+    command: python dashboard/app.py
+    restart: unless-stopped
+
+  proxy:
+    build: { context: ., dockerfile: Dockerfile.proxy }
+    container_name: proxy
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - IS_PRODUCTION=1
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - REGISTRY_URL=http://10.10.0.5:5000
+    command: python mobile/client_proxy.py
+    restart: unless-stopped
+
+  # ── Relay VMs (one service per machine) ─────────────────────────────────────────
+
+  guard:
+    build: { context: ., dockerfile: Dockerfile.relay }
+    container_name: guard
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - IS_PRODUCTION=1
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - NODE_TYPE=guard
+      - LISTEN_PORT=9001
+      - STATS_PORT=8080
+      - BIND_ADDR=10.10.0.2
+      - NEXT_HOP=10.10.0.3:9001
+    command: python relay/relay.py
+    restart: unless-stopped
+
+  middle:
+    build: { context: ., dockerfile: Dockerfile.relay }
+    container_name: middle
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - IS_PRODUCTION=1
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - NODE_TYPE=middle
+      - LISTEN_PORT=9001
+      - STATS_PORT=8080
+      - BIND_ADDR=10.10.0.3
+      - NEXT_HOP=10.10.0.4:9001
+    command: python relay/relay.py
+    restart: unless-stopped
+
+  exit:
+    build: { context: ., dockerfile: Dockerfile.relay }
+    container_name: exit
+    network_mode: host
+    environment:
+      - PYTHONUNBUFFERED=1
+      - IS_PRODUCTION=1
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      - NODE_TYPE=exit
+      - LISTEN_PORT=9001
+      - STATS_PORT=8080
+      - BIND_ADDR=10.10.0.4
+      - NEXT_HOP=
+    command: python relay/relay.py
+    restart: unless-stopped
